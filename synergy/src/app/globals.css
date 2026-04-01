@@ -1,0 +1,71 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-obsidian-900: #121212;
+  --color-obsidian-800: #1C1C1C;
+  --color-obsidian-750: #232323;
+  --color-obsidian-700: #2A2A2A;
+  --color-obsidian-600: #333333;
+
+  --color-gold: #D4A373;
+  --color-gold-deep: #B08968;
+  --color-gold-soft: #E9C46A;
+  --color-gold-glow: rgba(212, 163, 115, 0.2);
+
+  --color-teal: #6B9080;
+  --color-teal-glow: rgba(107, 144, 128, 0.15);
+  --color-teal-gold: #6B9080; /* Alias for original references */
+
+  --color-text-primary: #F1F5F9;
+  --color-text-muted: #94A3B8;
+
+  --color-success: #38B000;
+  --color-error: #EF4444;
+  --color-info: #60A5FA;
+
+  --font-sans: "Inter", var(--font-inter), sans-serif;
+  --font-display: "Poppins", var(--font-poppins), sans-serif;
+}
+
+@layer base {
+  body {
+    @apply bg-obsidian-900 text-text-primary font-sans selection:bg-gold/30;
+  }
+}
+
+@layer utilities {
+  .glass-card {
+    background: rgba(35, 35, 35, 0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(212, 163, 115, 0.1);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  }
+  .gold-glow {
+    box-shadow: 0 0 20px rgba(212, 163, 115, 0.15);
+  }
+  .text-gradient-gold {
+    background: linear-gradient(135deg, #D4A373 0%, #6B9080 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .timeline-line {
+    background: linear-gradient(to bottom, #D4A373 0%, #6B9080 100%);
+  }
+  .skeleton-shimmer {
+    background: linear-gradient(90deg, #1C1C1C 25%, #2A2A2A 50%, #1C1C1C 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+  }
+  @keyframes shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+  }
+  .three-canvas-wrapper {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 12px;
+  }
+}

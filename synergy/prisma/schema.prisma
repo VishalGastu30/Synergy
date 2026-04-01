@@ -1,0 +1,1526 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [pgcrypto, uuidOssp(map: "uuid-ossp"), pgvector(map: "vector")]
+}
+
+// -----------------------------------------------------------------------------
+// ENUMS (17 Types from database.md)
+// -----------------------------------------------------------------------------
+
+enum ApprovalStatus {
+  pending_approval
+  approved
+  rejected
+}
+
+enum UserStatus {
+  active
+  banned
+  suspended
+  inactive
+}
+
+enum InstitutionStatus {
+  active
+  inactive
+  suspended
+}
+
+enum CampusStatus {
+  active
+  inactive
+}
+
+enum DepartmentStatus {
+  active
+  inactive
+}
+
+enum DegreeType {
+  undergraduate
+  postgraduate
+  doctoral
+  diploma
+}
+
+enum ActivityStatus {
+  draft
+  pending
+  approved
+  rejected
+  flagged
+}
+
+enum DecayStatus {
+  active
+  cooling
+  cold
+}
+
+enum VerificationAction {
+  approved
+  rejected
+  flagged
+}
+
+enum SignupStatus {
+  pending
+  approved
+  rejected
+}
+
+enum JournalStatus {
+  drafted
+  submitted
+  verified
+}
+
+enum MentorRequestStatus {
+  pending
+  accepted
+  rejected
+  cancelled
+}
+
+enum MessageType {
+  text
+  system_nudge
+  journal_draft
+}
+
+enum FlagType {
+  hate_speech
+  toxic
+  pii
+  duplicate
+  inappropriate_image
+  spam
+}
+
+enum Severity {
+  critical
+  medium
+  info
+}
+
+enum ModerationStatus {
+  pending
+  dismissed
+  actioned
+}
+
+enum AiRunStatus {
+  pending
+  running
+  completed
+  failed
+  timed_out
+}
+
+enum NotificationType {
+  verification
+  achievement
+  nudge
+  system
+  recruiter_match
+  warning
+  mentor_request
+  skill_decay
+}
+
+enum AuditLevel {
+  INFO
+  WARN
+  SYS
+  HEARTBEAT
+  POLL
+}
+
+enum RiskCategory {
+  critical
+  moderate
+  low
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 2: FOUNDATION TABLES
+// -----------------------------------------------------------------------------
+
+model Institution {
+  id        String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String            @db.VarChar(255)
+  domain    String            @unique @db.VarChar(100)
+  type      String            @db.VarChar(50)
+  status    InstitutionStatus @default(active)
+  createdAt DateTime          @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime          @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt DateTime?         @map("deleted_at") @db.Timestamptz()
+
+  campuses       Campus[]
+  departments    Department[]
+  users          User[]
+  signupRequests SignupRequest[]
+  policyRules    PolicyRule[]
+  curriculumGaps CurriculumGapReport[]
+
+  @@index([domain], map: "idx_institution_domain")
+  @@map("institution")
+}
+
+model Role {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @unique @db.VarChar(50)
+  displayName String   @map("display_name") @db.VarChar(100)
+  description String?
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("role")
+}
+
+model Permission {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  resource    String   @db.VarChar(50)
+  action      String   @db.VarChar(50)
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  rolePermissions RolePermission[]
+
+  @@map("permission")
+}
+
+model Tag {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @unique @db.VarChar(50)
+  description String?
+  isVerified  Boolean  @default(false) @map("is_verified")
+  useCount    Int      @default(0) @map("use_count")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  activityTags ActivityTag[]
+
+  @@index([name], map: "idx_tag_name")
+  @@map("tag")
+}
+
+model SkillCategory {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String    @unique @db.VarChar(100)
+  description String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz()
+
+  skills Skill[]
+
+  @@map("skill_category")
+}
+
+model ActivityType {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name        String   @unique @db.VarChar(100)
+  description String?
+  baseWeight  Decimal  @default(1.00) @map("base_weight") @db.Decimal(3, 2)
+  requiresUrl Boolean  @default(false) @map("requires_url")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  activities Activity[]
+
+  @@map("activity_type")
+}
+
+model AiModel {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name         String   @unique @map("name") @db.VarChar(100)
+  modelType    String   @map("model_type") @db.VarChar(50)
+  provider     String   @db.VarChar(50)
+  version      String?  @db.VarChar(50)
+  capabilities String[]
+  config       Json?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  aiRuns          AiRun[]
+  embeddingVectors EmbeddingVector[]
+
+  @@map("ai_model")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 3: STRUCTURAL HIERARCHY
+// -----------------------------------------------------------------------------
+
+model Campus {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String       @map("institution_id") @db.Uuid
+  name          String       @db.VarChar(255)
+  location      String?      @db.VarChar(255)
+  status        CampusStatus @default(active)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime     @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt     DateTime?    @map("deleted_at") @db.Timestamptz()
+
+  institution Institution  @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  departments Department[]
+
+  @@index([institutionId], map: "idx_campus_institution_id")
+  @@map("campus")
+}
+
+model Department {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  campusId      String           @map("campus_id") @db.Uuid
+  institutionId String           @map("institution_id") @db.Uuid
+  name          String           @db.VarChar(255)
+  code          String           @unique @db.VarChar(50)
+  headId        String?          @map("head_id") @db.Uuid
+  status        DepartmentStatus @default(active)
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime         @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt     DateTime?        @map("deleted_at") @db.Timestamptz()
+
+  campus             Campus              @relation(fields: [campusId], references: [id], onDelete: Restrict)
+  institution        Institution         @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  programs           Program[]
+  studentProfiles    StudentProfile[]
+  facultyProfiles    FacultyProfile[]
+  managementProfiles ManagementProfile[]
+  metricSnapshots    DepartmentMetricSnapshot[]
+
+  @@index([campusId], map: "idx_department_campus_id")
+  @@map("department")
+}
+
+model Program {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departmentId  String     @map("department_id") @db.Uuid
+  name          String     @db.VarChar(255)
+  degreeType    DegreeType @map("degree_type")
+  durationYears Int        @map("duration_years") @db.SmallInt
+  description   String?
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime   @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt     DateTime?  @map("deleted_at") @db.Timestamptz()
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Restrict)
+  batches    Batch[]
+
+  @@index([departmentId], map: "idx_program_department_id")
+  @@map("program")
+}
+
+model Batch {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  programId      String    @map("program_id") @db.Uuid
+  enrollmentYear Int       @map("enrollment_year") @db.SmallInt
+  graduationYear Int       @map("graduation_year") @db.SmallInt
+  name           String    @db.VarChar(100)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz()
+
+  program         Program             @relation(fields: [programId], references: [id], onDelete: Restrict)
+  semesters       Semester[]
+  studentProfiles StudentProfile[]
+  riskAssessments CohortRiskAssessment[]
+  interventions   Intervention[]
+
+  @@unique([programId, enrollmentYear], map: "uq_batch_program_year")
+  @@map("batch")
+}
+
+model Semester {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchId   String   @map("batch_id") @db.Uuid
+  number    Int      @db.SmallInt
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId], map: "idx_semester_batch_id")
+  @@map("semester")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 3: FILES (needed before User for avatar FK)
+// -----------------------------------------------------------------------------
+
+model FileAsset {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  uploadedBy      String    @map("uploaded_by") @db.Uuid
+  filename        String    @db.VarChar(500)
+  mimeType        String    @map("mime_type") @db.VarChar(100)
+  sizeBytes       BigInt    @map("size_bytes")
+  storageProvider String    @default("minio") @map("storage_provider") @db.VarChar(30)
+  storageKey      String    @map("storage_key")
+  checksumSha256  String?   @map("checksum_sha256") @db.VarChar(64)
+  purpose         String?   @db.VarChar(50)
+  isPublic        Boolean   @default(false) @map("is_public")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz()
+
+  uploader          User              @relation("UserUploads", fields: [uploadedBy], references: [id], onDelete: Restrict)
+  usersWithAvatar   User[]            @relation("UserAvatar")
+  signupProofs      SignupRequest[]    @relation("SignupProof")
+  recruiterAskJds   RecruiterAsk[]    @relation("AskJdFile")
+  reportExports     ReportExport[]
+
+  @@index([uploadedBy], map: "idx_file_asset_uploaded_by")
+  @@index([checksumSha256], map: "idx_file_asset_checksum")
+  @@index([purpose], map: "idx_file_asset_purpose")
+  @@map("file_asset")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 3: USER & AUTH
+// -----------------------------------------------------------------------------
+
+model User {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String     @map("institution_id") @db.Uuid
+  name          String     @db.VarChar(255)
+  email         String     @unique @db.VarChar(255)
+  passwordHash  String?    @map("password_hash") @db.VarChar(255)
+  avatarFileId  String?    @map("avatar_file_id") @db.Uuid
+  timezone      String     @default("UTC") @db.VarChar(50)
+  status        UserStatus @default(active)
+  lastLoginAt   DateTime?  @map("last_login_at") @db.Timestamptz()
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt     DateTime   @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt     DateTime?  @map("deleted_at") @db.Timestamptz()
+
+  institution   Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  avatarFile    FileAsset?  @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  uploadedFiles FileAsset[] @relation("UserUploads")
+
+  authIdentities AuthIdentity[]
+  sessions       Session[]
+  userRoles      UserRole[]
+  signupRequests SignupRequest[]
+
+  studentProfile    StudentProfile?
+  facultyProfile    FacultyProfile?
+  managementProfile ManagementProfile?
+  recruiterProfile  RecruiterProfile?
+  adminProfile      AdminProfile?
+  userPreference    UserPreference?
+
+  // Activity & Skill
+  activities        Activity[]
+  studentSkills     StudentSkill[]
+  journalEntries    JournalEntry[]
+
+  // Verification
+  verificationsGiven Verification[] @relation("VerifierUser")
+
+  // Mentorship (both sides)
+  mentorRequestsAsMentee  MentorRequest[]  @relation("MenteeUser")
+  mentorRequestsAsMentor  MentorRequest[]  @relation("MentorUser")
+  chatMessages            ChatMessage[]
+
+  // Recruiter
+  recruiterAsks          RecruiterAsk[]
+  recruiterWatchlists    RecruiterWatchlist[]
+  recruiterShortlists    RecruiterShortlist[]
+  identityRevealsAsRecruiter IdentityRevealRequest[] @relation("RevealRecruiter")
+  identityRevealsAsStudent   IdentityRevealRequest[] @relation("RevealStudent")
+  recruiterSearchLogs    RecruiterSearchLog[]
+
+  // Analytics
+  readinessSnapshots     ReadinessSnapshot[]
+  riskAssessments        CohortRiskAssessment[] @relation("RiskStudent")
+
+  // Moderation
+  moderationFlagsTarget  ModerationFlag[]    @relation("FlagTarget")
+  moderationFlagsReviewer ModerationFlag[]   @relation("FlagReviewer")
+  moderationActions      ModerationAction[]
+  bansReceived           Ban[]               @relation("BannedUser")
+  bansGiven              Ban[]               @relation("BanAdmin")
+  bansLifted             Ban[]               @relation("BanLifter")
+  appeals                Appeal[]            @relation("AppealUser")
+  appealsReviewed        Appeal[]            @relation("AppealReviewer")
+  warningsReceived       Warning[]           @relation("WarnedUser")
+  warningsIssued         Warning[]           @relation("WarnIssuer")
+
+  // AI
+  aiRunsTriggered        AiRun[]
+  aiRecommendations      AiRecommendation[]
+
+  // Notifications
+  notifications          Notification[]
+  notificationPreferences NotificationPreference[]
+
+  // Audit & Reporting
+  auditLogs              AuditLog[]
+  reportExports          ReportExport[]
+  scheduledReports       ScheduledReport[]
+
+  // Management
+  policyRulesCreated     PolicyRule[]
+  policySimulations      PolicySimulation[]
+  interventions          Intervention[]
+  curriculumGapsGenerated CurriculumGapReport[]
+
+  // Config
+  systemSettingsUpdated  SystemSetting[]
+  featureFlagsUpdated    FeatureFlag[]
+
+  // Mentorship feedback
+  mentorshipFeedback     MentorshipFeedback[]
+
+  @@index([institutionId], map: "idx_user_institution_id")
+  @@index([status], map: "idx_user_status")
+  @@map("user")
+}
+
+model AuthIdentity {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  provider       String   @db.VarChar(50)
+  providerUserId String   @map("provider_user_id") @db.VarChar(255)
+  profileData    Json?    @map("profile_data")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId], map: "uq_auth_identity_provider")
+  @@index([userId], map: "idx_auth_identity_user_id")
+  @@map("auth_identity")
+}
+
+model Session {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  refreshTokenHash String   @map("refresh_token_hash") @db.VarChar(255)
+  ipAddress        String?  @map("ip_address") @db.Inet
+  userAgent        String?  @map("user_agent")
+  expiresAt        DateTime @map("expires_at") @db.Timestamptz()
+  isRevoked        Boolean  @default(false) @map("is_revoked")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_session_user_id")
+  @@index([expiresAt], map: "idx_session_expires_at")
+  @@map("session")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  isActive   Boolean  @default(true) @map("is_active")
+  assignedBy String?  @map("assigned_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Restrict)
+
+  @@id([userId, roleId])
+  @@map("user_role")
+}
+
+model RolePermission {
+  roleId       String   @map("role_id") @db.Uuid
+  permissionId String   @map("permission_id") @db.Uuid
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permission")
+}
+
+model SignupRequest {
+  id              String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId   String       @map("institution_id") @db.Uuid
+  userId          String?      @map("user_id") @db.Uuid
+  email           String       @db.VarChar(255)
+  name            String       @db.VarChar(255)
+  requestedRole   String       @map("requested_role") @db.VarChar(50)
+  proofFileId     String?      @map("proof_file_id") @db.Uuid
+  details         Json?
+  status          SignupStatus @default(pending)
+  reviewedBy      String?      @map("reviewed_by") @db.Uuid
+  reviewedAt      DateTime?    @map("reviewed_at") @db.Timestamptz()
+  rejectionReason String?      @map("rejection_reason")
+  createdAt       DateTime     @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime     @default(now()) @map("updated_at") @db.Timestamptz()
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
+  proofFile   FileAsset?  @relation("SignupProof", fields: [proofFileId], references: [id], onDelete: SetNull)
+
+  @@index([institutionId, status], map: "idx_signup_institution_status")
+  @@map("signup_request")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 3: PROFILE EXTENSIONS
+// -----------------------------------------------------------------------------
+
+model StudentProfile {
+  userId             String    @id @map("user_id") @db.Uuid
+  universityId       String?   @unique @map("university_id") @db.VarChar(100)
+  departmentId       String?   @map("department_id") @db.Uuid
+  batchId            String?   @map("batch_id") @db.Uuid
+  year               Int?      @db.SmallInt
+  bio                String?
+  targetRole         String?   @map("target_role") @db.VarChar(100)
+  readinessScore     Decimal   @default(0.00) @map("readiness_score") @db.Decimal(5, 2)
+  gritVelocity       Decimal   @default(0.00) @map("grit_velocity") @db.Decimal(5, 2)
+  trajectoryScore    Decimal   @default(0.00) @map("trajectory_score") @db.Decimal(5, 2)
+  topPercentile      Int?      @map("top_percentile") @db.SmallInt
+  profileCompletion  Int       @default(0) @map("profile_completion") @db.SmallInt
+  ghostMode          Boolean   @default(false) @map("ghost_mode")
+  mentorIntroCredits Int       @default(3) @map("mentor_intro_credits") @db.SmallInt
+  mutedAlerts        Boolean   @default(false) @map("muted_alerts")
+  alertMuteExpiry    DateTime? @map("alert_mute_expiry") @db.Timestamptz()
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+  batch      Batch?      @relation(fields: [batchId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId], map: "idx_student_department_id")
+  @@index([batchId], map: "idx_student_batch_id")
+  @@map("student_profile")
+}
+
+model FacultyProfile {
+  userId            String   @id @map("user_id") @db.Uuid
+  employeeId        String?  @unique @map("employee_id") @db.VarChar(100)
+  departmentId      String?  @map("department_id") @db.Uuid
+  title             String?  @db.VarChar(100)
+  verificationCount Int      @default(0) @map("verification_count")
+  specializations   String[]
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@index([departmentId], map: "idx_faculty_department_id")
+  @@map("faculty_profile")
+}
+
+model ManagementProfile {
+  userId       String  @id @map("user_id") @db.Uuid
+  departmentId String? @map("department_id") @db.Uuid
+  title        String? @db.VarChar(100)
+  focusArea    String? @map("focus_area") @db.VarChar(100)
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department Department? @relation(fields: [departmentId], references: [id], onDelete: SetNull)
+
+  @@map("management_profile")
+}
+
+model RecruiterProfile {
+  userId         String  @id @map("user_id") @db.Uuid
+  companyName    String  @map("company_name") @db.VarChar(255)
+  companyWebsite String? @map("company_website") @db.VarChar(255)
+  role           String? @db.VarChar(100)
+  isVerified     Boolean @default(false) @map("is_verified")
+  reachOutBudget Int     @default(50) @map("reach_out_budget")
+  reachOutsUsed  Int     @default(0) @map("reach_outs_used")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyName], map: "idx_recruiter_company_name")
+  @@map("recruiter_profile")
+}
+
+model AdminProfile {
+  userId      String    @id @map("user_id") @db.Uuid
+  accessLevel String    @default("tier_1") @map("access_level") @db.VarChar(50)
+  actionsLogged Int     @default(0) @map("actions_logged")
+  lastAuditAt DateTime? @map("last_audit_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("admin_profile")
+}
+
+model UserPreference {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  preferences Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_preference")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 4: SKILL
+// -----------------------------------------------------------------------------
+
+model Skill {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  categoryId  String?   @map("category_id") @db.Uuid
+  name        String    @unique @db.VarChar(100)
+  description String?
+  isVerified  Boolean   @default(false) @map("is_verified")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz()
+
+  category       SkillCategory?     @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  activitySkills ActivitySkill[]
+  studentSkills  StudentSkill[]
+  recruiterAskSkills RecruiterAskSkill[]
+
+  @@index([categoryId], map: "idx_skill_category_id")
+  @@map("skill")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 4: ACTIVITY & LEDGER
+// -----------------------------------------------------------------------------
+
+model Activity {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId       String         @map("student_id") @db.Uuid
+  activityTypeId  String         @map("activity_type_id") @db.Uuid
+  title           String         @db.VarChar(255)
+  description     String
+  startDate       DateTime?      @map("start_date") @db.Date
+  endDate         DateTime?      @map("end_date") @db.Date
+  url             String?        @db.VarChar(512)
+  collaborators   String[]
+  status          ActivityStatus @default(draft)
+  submissionCount Int            @default(0) @map("submission_count")
+  rejectionReason String?        @map("rejection_reason")
+  aiSummary       String?        @map("ai_summary")
+  evidenceHash    String?        @map("evidence_hash") @db.VarChar(64)
+  verifiedAt      DateTime?      @map("verified_at") @db.Timestamptz()
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime       @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt       DateTime?      @map("deleted_at") @db.Timestamptz()
+
+  student        User               @relation(fields: [studentId], references: [id], onDelete: Restrict)
+  activityType   ActivityType       @relation(fields: [activityTypeId], references: [id], onDelete: Restrict)
+  attachments    ActivityAttachment[]
+  tags           ActivityTag[]
+  skills         ActivitySkill[]
+  verifications  Verification[]
+  skillEvidences SkillEvidence[]
+  journalEntries JournalEntry[]
+
+  @@index([studentId], map: "idx_activity_student_id")
+  @@index([status], map: "idx_activity_status")
+  @@index([evidenceHash], map: "idx_activity_evidence_hash")
+  @@map("activity")
+}
+
+model ActivityAttachment {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  activityId String   @map("activity_id") @db.Uuid
+  fileUrl    String   @map("file_url") @db.VarChar(512)
+  fileType   String   @map("file_type") @db.VarChar(50)
+  fileName   String   @map("file_name") @db.VarChar(255)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([activityId], map: "idx_attachment_activity_id")
+  @@map("activity_attachment")
+}
+
+model ActivityTag {
+  activityId String @map("activity_id") @db.Uuid
+  tagId      String @map("tag_id") @db.Uuid
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, tagId])
+  @@map("activity_tag")
+}
+
+model ActivitySkill {
+  activityId String @map("activity_id") @db.Uuid
+  skillId    String @map("skill_id") @db.Uuid
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+  skill    Skill    @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@id([activityId, skillId])
+  @@map("activity_skill")
+}
+
+model StudentSkill {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId       String      @map("student_id") @db.Uuid
+  skillId         String      @map("skill_id") @db.Uuid
+  proficiencyLevel Decimal    @default(0.00) @map("proficiency_level") @db.Decimal(3, 2)
+  verifiedCount   Int         @default(0) @map("verified_count")
+  lastExercised   DateTime?   @map("last_exercised") @db.Timestamptz()
+  decayStatus     DecayStatus @default(active) @map("decay_status")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime    @default(now()) @map("updated_at") @db.Timestamptz()
+
+  student   User            @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  skill     Skill           @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  evidences SkillEvidence[]
+
+  @@unique([studentId, skillId], map: "uq_student_skill")
+  @@index([studentId], map: "idx_student_skill_student_id")
+  @@map("student_skill")
+}
+
+model SkillEvidence {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentSkillId String   @map("student_skill_id") @db.Uuid
+  activityId     String   @map("activity_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  studentSkill StudentSkill @relation(fields: [studentSkillId], references: [id], onDelete: Cascade)
+  activity     Activity     @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([studentSkillId, activityId])
+  @@map("skill_evidence")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 4: VERIFICATION
+// -----------------------------------------------------------------------------
+
+model Verification {
+  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  activityId      String             @map("activity_id") @db.Uuid
+  verifierId      String             @map("verifier_id") @db.Uuid
+  action          VerificationAction
+  rejectionReason String?            @map("rejection_reason")
+  feedback        String?
+  createdAt       DateTime           @default(now()) @map("created_at") @db.Timestamptz()
+
+  activity Activity @relation(fields: [activityId], references: [id], onDelete: Restrict)
+  verifier User     @relation("VerifierUser", fields: [verifierId], references: [id], onDelete: Restrict)
+  comments VerificationComment[]
+
+  @@index([activityId], map: "idx_verification_activity_id")
+  @@index([verifierId], map: "idx_verification_verifier_id")
+  @@map("verification")
+}
+
+model VerificationComment {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  verificationId String   @map("verification_id") @db.Uuid
+  authorId       String   @map("author_id") @db.Uuid
+  content        String
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  verification Verification @relation(fields: [verificationId], references: [id], onDelete: Cascade)
+
+  @@index([verificationId], map: "idx_vcomment_verification_id")
+  @@map("verification_comment")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 4: JOURNAL
+// -----------------------------------------------------------------------------
+
+model JournalEntry {
+  id         String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId  String        @map("student_id") @db.Uuid
+  activityId String?       @map("activity_id") @db.Uuid
+  title      String?       @db.VarChar(255)
+  content    String
+  mood       String?       @db.VarChar(30)
+  status     JournalStatus @default(drafted)
+  aiInsight  String?       @map("ai_insight")
+  themeCluster String?     @map("theme_cluster") @db.VarChar(100)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt  DateTime      @default(now()) @map("updated_at") @db.Timestamptz()
+  deletedAt  DateTime?     @map("deleted_at") @db.Timestamptz()
+
+  student  User      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  activity Activity? @relation(fields: [activityId], references: [id], onDelete: SetNull)
+
+  @@index([studentId], map: "idx_journal_student_id")
+  @@map("journal_entry")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 4: MENTORSHIP
+// -----------------------------------------------------------------------------
+
+model MentorRequest {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  menteeId     String              @map("mentee_id") @db.Uuid
+  mentorId     String              @map("mentor_id") @db.Uuid
+  introMessage String?             @map("intro_message") @db.VarChar(500)
+  matchScore   Decimal?            @map("match_score") @db.Decimal(5, 2)
+  status       MentorRequestStatus @default(pending)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime            @default(now()) @map("updated_at") @db.Timestamptz()
+
+  mentee   User                 @relation("MenteeUser", fields: [menteeId], references: [id], onDelete: Cascade)
+  mentor   User                 @relation("MentorUser", fields: [mentorId], references: [id], onDelete: Cascade)
+  sessions MentorshipSession[]
+  feedback MentorshipFeedback[]
+  messages ChatMessage[]
+
+  @@unique([menteeId, mentorId], map: "uq_mentor_request_pair")
+  @@index([mentorId], map: "idx_mentor_request_mentor_id")
+  @@map("mentor_request")
+}
+
+model MentorshipSession {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mentorRequestId String    @map("mentor_request_id") @db.Uuid
+  scheduledAt     DateTime  @map("scheduled_at") @db.Timestamptz()
+  durationMinutes Int?      @map("duration_minutes")
+  notes           String?
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz()
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  mentorRequest MentorRequest @relation(fields: [mentorRequestId], references: [id], onDelete: Cascade)
+
+  @@index([mentorRequestId], map: "idx_msession_request_id")
+  @@map("mentorship_session")
+}
+
+model MentorshipFeedback {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mentorRequestId String   @map("mentor_request_id") @db.Uuid
+  authorId        String   @map("author_id") @db.Uuid
+  rating          Int      @db.SmallInt
+  comment         String?
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  mentorRequest MentorRequest @relation(fields: [mentorRequestId], references: [id], onDelete: Cascade)
+  author        User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([mentorRequestId], map: "idx_mfeedback_request_id")
+  @@map("mentorship_feedback")
+}
+
+model ChatMessage {
+  id              String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  mentorRequestId String      @map("mentor_request_id") @db.Uuid
+  senderId        String      @map("sender_id") @db.Uuid
+  messageType     MessageType @default(text) @map("message_type")
+  content         String
+  isRead          Boolean     @default(false) @map("is_read")
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+  deletedAt       DateTime?   @map("deleted_at") @db.Timestamptz()
+
+  mentorRequest MentorRequest @relation(fields: [mentorRequestId], references: [id], onDelete: Cascade)
+  sender        User          @relation(fields: [senderId], references: [id], onDelete: Cascade)
+
+  @@index([mentorRequestId, createdAt], map: "idx_chat_request_time")
+  @@index([senderId], map: "idx_chat_sender_id")
+  @@map("chat_message")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: RECRUITER DISCOVERY
+// -----------------------------------------------------------------------------
+
+model RecruiterAsk {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recruiterId    String   @map("recruiter_id") @db.Uuid
+  title          String   @db.VarChar(255)
+  company        String   @db.VarChar(255)
+  jdText         String?  @map("jd_text")
+  jdFileId       String?  @map("jd_file_id") @db.Uuid
+  matchThreshold Decimal  @default(85.00) @map("match_threshold") @db.Decimal(5, 2)
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  recruiter  User                @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  jdFile     FileAsset?          @relation("AskJdFile", fields: [jdFileId], references: [id], onDelete: SetNull)
+  skills     RecruiterAskSkill[]
+  matches    CandidateMatch[]
+  shortlists RecruiterShortlist[]
+
+  @@index([recruiterId], map: "idx_recruiter_ask_recruiter_id")
+  @@map("recruiter_ask")
+}
+
+model RecruiterAskSkill {
+  askId   String  @map("ask_id") @db.Uuid
+  skillId String  @map("skill_id") @db.Uuid
+  weight  Decimal @default(1.00) @db.Decimal(3, 2)
+
+  ask   RecruiterAsk @relation(fields: [askId], references: [id], onDelete: Cascade)
+  skill Skill        @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@id([askId, skillId])
+  @@map("recruiter_ask_skill")
+}
+
+model CandidateMatch {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  askId           String   @map("ask_id") @db.Uuid
+  studentId       String   @map("student_id") @db.Uuid
+  matchPercentage Decimal  @map("match_percentage") @db.Decimal(5, 2)
+  notifiedAt      DateTime? @map("notified_at") @db.Timestamptz()
+  isShortlisted   Boolean  @default(false) @map("is_shortlisted")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  ask     RecruiterAsk @relation(fields: [askId], references: [id], onDelete: Cascade)
+
+  @@unique([askId, studentId], map: "uq_candidate_match")
+  @@index([studentId], map: "idx_candidate_match_student_id")
+  @@map("candidate_match")
+}
+
+model RecruiterWatchlist {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recruiterId String   @map("recruiter_id") @db.Uuid
+  name        String   @default("Default") @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  recruiter User                    @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  items     RecruiterWatchlistItem[]
+
+  @@map("recruiter_watchlist")
+}
+
+model RecruiterWatchlistItem {
+  watchlistId String   @map("watchlist_id") @db.Uuid
+  studentId   String   @map("student_id") @db.Uuid
+  addedAt     DateTime @default(now()) @map("added_at") @db.Timestamptz()
+  note        String?
+
+  watchlist RecruiterWatchlist @relation(fields: [watchlistId], references: [id], onDelete: Cascade)
+
+  @@id([watchlistId, studentId])
+  @@map("recruiter_watchlist_item")
+}
+
+model RecruiterShortlist {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recruiterId String   @map("recruiter_id") @db.Uuid
+  name        String   @db.VarChar(255)
+  askId       String?  @map("ask_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  recruiter User          @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+  ask       RecruiterAsk? @relation(fields: [askId], references: [id], onDelete: SetNull)
+  items     RecruiterShortlistItem[]
+
+  @@map("recruiter_shortlist")
+}
+
+model RecruiterShortlistItem {
+  shortlistId String   @map("shortlist_id") @db.Uuid
+  studentId   String   @map("student_id") @db.Uuid
+  addedAt     DateTime @default(now()) @map("added_at") @db.Timestamptz()
+  status      String   @default("shortlisted") @db.VarChar(30)
+
+  shortlist RecruiterShortlist @relation(fields: [shortlistId], references: [id], onDelete: Cascade)
+
+  @@id([shortlistId, studentId])
+  @@map("recruiter_shortlist_item")
+}
+
+model IdentityRevealRequest {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recruiterId String    @map("recruiter_id") @db.Uuid
+  studentId   String    @map("student_id") @db.Uuid
+  status      String    @default("pending") @db.VarChar(30)
+  requestedAt DateTime  @default(now()) @map("requested_at") @db.Timestamptz()
+  respondedAt DateTime? @map("responded_at") @db.Timestamptz()
+
+  recruiter User @relation("RevealRecruiter", fields: [recruiterId], references: [id], onDelete: Cascade)
+  student   User @relation("RevealStudent", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([recruiterId, studentId], map: "uq_identity_reveal")
+  @@index([studentId], map: "idx_identity_reveal_student_id")
+  @@map("identity_reveal_request")
+}
+
+model RecruiterSearchLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recruiterId String   @map("recruiter_id") @db.Uuid
+  searchQuery Json     @map("search_query")
+  resultCount Int      @map("result_count")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  recruiter User @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+
+  @@map("recruiter_search_log")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: ANALYTICS & READINESS
+// -----------------------------------------------------------------------------
+
+model ReadinessSnapshot {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  studentId       String   @map("student_id") @db.Uuid
+  readinessScore  Decimal  @map("readiness_score") @db.Decimal(5, 2)
+  gritVelocity    Decimal  @map("grit_velocity") @db.Decimal(5, 2)
+  trajectoryScore Decimal  @map("trajectory_score") @db.Decimal(5, 2)
+  targetRoleMatch Decimal? @map("target_role_match") @db.Decimal(5, 2)
+  capturedAt      DateTime @default(now()) @map("captured_at") @db.Timestamptz()
+
+  student User @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@index([studentId, capturedAt], map: "idx_readiness_student_time")
+  @@map("readiness_snapshot")
+}
+
+model GrowthSnapshot {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityType String   @map("entity_type") @db.VarChar(30)
+  entityId   String   @map("entity_id") @db.Uuid
+  period     String   @db.VarChar(20)
+  metrics    Json
+  capturedAt DateTime @default(now()) @map("captured_at") @db.Timestamptz()
+
+  @@index([entityType, entityId, capturedAt], map: "idx_growth_entity_time")
+  @@map("growth_snapshot")
+}
+
+model DepartmentMetricSnapshot {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  departmentId          String   @map("department_id") @db.Uuid
+  verificationVelocity  Decimal  @map("verification_velocity") @db.Decimal(7, 2)
+  avgReadiness          Decimal  @map("avg_readiness") @db.Decimal(5, 2)
+  shortlistRate         Decimal  @map("shortlist_rate") @db.Decimal(5, 2)
+  overallHealth         Decimal  @map("overall_health") @db.Decimal(5, 2)
+  capturedAt            DateTime @default(now()) @map("captured_at") @db.Timestamptz()
+
+  department Department @relation(fields: [departmentId], references: [id], onDelete: Cascade)
+
+  @@map("department_metric_snapshot")
+}
+
+model CohortRiskAssessment {
+  id                       String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  batchId                  String?      @map("batch_id") @db.Uuid
+  studentId                String?      @map("student_id") @db.Uuid
+  riskCategory             RiskCategory @map("risk_category")
+  momentumScore            Decimal      @map("momentum_score") @db.Decimal(5, 2)
+  momentumTrend            String       @map("momentum_trend") @db.VarChar(10)
+  riskFactors              Json?        @map("risk_factors")
+  recommendedInterventions Json?        @map("recommended_interventions")
+  assessedAt               DateTime     @default(now()) @map("assessed_at") @db.Timestamptz()
+
+  batch   Batch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  student User?  @relation("RiskStudent", fields: [studentId], references: [id], onDelete: SetNull)
+  interventions Intervention[]
+
+  @@index([batchId], map: "idx_risk_batch_id")
+  @@index([studentId], map: "idx_risk_student_id")
+  @@index([riskCategory], map: "idx_risk_category")
+  @@map("cohort_risk_assessment")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: MANAGEMENT TOOLS
+// -----------------------------------------------------------------------------
+
+model PolicyRule {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId String   @map("institution_id") @db.Uuid
+  name          String   @db.VarChar(255)
+  description   String?
+  ruleType      String   @map("rule_type") @db.VarChar(50)
+  parameters    Json
+  version       Int      @default(1)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdBy     String   @map("created_by") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  institution Institution       @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  creator     User              @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+  simulations PolicySimulation[]
+
+  @@map("policy_rule")
+}
+
+model PolicySimulation {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  policyRuleId    String?   @map("policy_rule_id") @db.Uuid
+  createdBy       String    @map("created_by") @db.Uuid
+  inputParameters Json      @map("input_parameters")
+  outputResults   Json?     @map("output_results")
+  status          String    @default("pending") @db.VarChar(30)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz()
+
+  policyRule PolicyRule? @relation(fields: [policyRuleId], references: [id], onDelete: SetNull)
+  creator    User        @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@map("policy_simulation")
+}
+
+model Intervention {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  riskAssessmentId String?   @map("risk_assessment_id") @db.Uuid
+  initiatedBy      String    @map("initiated_by") @db.Uuid
+  type             String    @db.VarChar(100)
+  description      String?
+  targetBatchId    String?   @map("target_batch_id") @db.Uuid
+  targetStudentIds String[]  @map("target_student_ids") @db.Uuid
+  status           String    @default("planned") @db.VarChar(30)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  completedAt      DateTime? @map("completed_at") @db.Timestamptz()
+
+  riskAssessment CohortRiskAssessment? @relation(fields: [riskAssessmentId], references: [id], onDelete: SetNull)
+  initiator      User                  @relation(fields: [initiatedBy], references: [id], onDelete: Restrict)
+  targetBatch    Batch?                @relation(fields: [targetBatchId], references: [id], onDelete: SetNull)
+
+  @@map("intervention")
+}
+
+model CurriculumGapReport {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  institutionId   String    @map("institution_id") @db.Uuid
+  generatedBy     String?   @map("generated_by") @db.Uuid
+  gapData         Json      @map("gap_data")
+  headlineInsight String?   @map("headline_insight")
+  generatedAt     DateTime  @default(now()) @map("generated_at") @db.Timestamptz()
+
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  generator   User?       @relation(fields: [generatedBy], references: [id], onDelete: SetNull)
+
+  @@map("curriculum_gap_report")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: MODERATION & GOVERNANCE
+// -----------------------------------------------------------------------------
+
+model ModerationFlag {
+  id            String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  contentType   String           @map("content_type") @db.VarChar(50)
+  contentId     String           @map("content_id") @db.Uuid
+  targetUserId  String?          @map("target_user_id") @db.Uuid
+  flagType      FlagType         @map("flag_type")
+  severity      Severity
+  source        String           @db.VarChar(30)
+  aiConfidence  Decimal?         @map("ai_confidence") @db.Decimal(3, 2)
+  aiRunId       String?          @map("ai_run_id") @db.Uuid
+  status        ModerationStatus @default(pending)
+  reviewedBy    String?          @map("reviewed_by") @db.Uuid
+  reviewedAt    DateTime?        @map("reviewed_at") @db.Timestamptz()
+  actionTaken   String?          @map("action_taken")
+  createdAt     DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+
+  targetUser User?           @relation("FlagTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+  reviewer   User?           @relation("FlagReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  aiRun      AiRun?          @relation(fields: [aiRunId], references: [id], onDelete: SetNull)
+  actions    ModerationAction[]
+  bans       Ban[]
+  warnings   Warning[]
+
+  @@index([status], map: "idx_moderation_flag_status")
+  @@index([severity], map: "idx_moderation_flag_severity")
+  @@index([targetUserId], map: "idx_moderation_flag_target_user")
+  @@map("moderation_flag")
+}
+
+model ModerationAction {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  flagId     String   @map("flag_id") @db.Uuid
+  adminId    String   @map("admin_id") @db.Uuid
+  actionType String   @map("action_type") @db.VarChar(50)
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  flag  ModerationFlag @relation(fields: [flagId], references: [id], onDelete: Cascade)
+  admin User           @relation(fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@map("moderation_action")
+}
+
+model Ban {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  bannedBy         String    @map("banned_by") @db.Uuid
+  reason           String
+  durationType     String    @map("duration_type") @db.VarChar(20)
+  expiresAt        DateTime? @map("expires_at") @db.Timestamptz()
+  isActive         Boolean   @default(true) @map("is_active")
+  liftedAt         DateTime? @map("lifted_at") @db.Timestamptz()
+  liftedBy         String?   @map("lifted_by") @db.Uuid
+  moderationFlagId String?   @map("moderation_flag_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  user           User            @relation("BannedUser", fields: [userId], references: [id], onDelete: Cascade)
+  admin          User            @relation("BanAdmin", fields: [bannedBy], references: [id], onDelete: Restrict)
+  lifter         User?           @relation("BanLifter", fields: [liftedBy], references: [id], onDelete: SetNull)
+  moderationFlag ModerationFlag? @relation(fields: [moderationFlagId], references: [id], onDelete: SetNull)
+  appeals        Appeal[]
+
+  @@index([userId], map: "idx_ban_user_id")
+  @@map("ban")
+}
+
+model Appeal {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  banId      String    @map("ban_id") @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  appealText String    @map("appeal_text")
+  status     String    @default("pending") @db.VarChar(30)
+  reviewedBy String?   @map("reviewed_by") @db.Uuid
+  reviewNote String?   @map("review_note")
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz()
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz()
+
+  ban      Ban   @relation(fields: [banId], references: [id], onDelete: Cascade)
+  user     User  @relation("AppealUser", fields: [userId], references: [id], onDelete: Cascade)
+  reviewer User? @relation("AppealReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  @@map("appeal")
+}
+
+model Warning {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  issuedBy         String   @map("issued_by") @db.Uuid
+  reason           String
+  moderationFlagId String?  @map("moderation_flag_id") @db.Uuid
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  user           User            @relation("WarnedUser", fields: [userId], references: [id], onDelete: Cascade)
+  issuer         User            @relation("WarnIssuer", fields: [issuedBy], references: [id], onDelete: Restrict)
+  moderationFlag ModerationFlag? @relation(fields: [moderationFlagId], references: [id], onDelete: SetNull)
+
+  @@map("warning")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: AI SYSTEM
+// -----------------------------------------------------------------------------
+
+model AiRun {
+  id           String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  modelId      String      @map("model_id") @db.Uuid
+  runType      String      @map("run_type") @db.VarChar(50)
+  inputHash    String?     @map("input_hash") @db.VarChar(128)
+  inputSummary String?     @map("input_summary")
+  triggeredBy  String?     @map("triggered_by") @db.Uuid
+  status       AiRunStatus @default(pending)
+  latencyMs    Int?        @map("latency_ms")
+  errorMessage String?     @map("error_message")
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz()
+  completedAt  DateTime?   @map("completed_at") @db.Timestamptz()
+
+  model       AiModel          @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  triggerer   User?            @relation(fields: [triggeredBy], references: [id], onDelete: SetNull)
+  predictions AiPrediction[]
+  recommendations AiRecommendation[]
+  moderationFlags ModerationFlag[]
+
+  @@index([modelId], map: "idx_ai_run_model_id")
+  @@index([status], map: "idx_ai_run_status")
+  @@index([runType], map: "idx_ai_run_run_type")
+  @@index([triggeredBy], map: "idx_ai_run_triggered_by")
+  @@map("ai_run")
+}
+
+model AiPrediction {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  runId          String   @map("run_id") @db.Uuid
+  predictionType String   @map("prediction_type") @db.VarChar(50)
+  targetType     String?  @map("target_type") @db.VarChar(30)
+  targetId       String?  @map("target_id") @db.Uuid
+  score          Decimal? @db.Decimal(5, 4)
+  label          String?  @db.VarChar(100)
+  confidence     Decimal? @db.Decimal(3, 2)
+  details        Json?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  run AiRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([targetType, targetId], map: "idx_ai_prediction_target")
+  @@index([runId], map: "idx_ai_prediction_run_id")
+  @@map("ai_prediction")
+}
+
+model AiRecommendation {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  recommendationType String    @map("recommendation_type") @db.VarChar(50)
+  runId              String?   @map("run_id") @db.Uuid
+  title              String?   @db.VarChar(255)
+  content            Json
+  confidence         Decimal?  @db.Decimal(3, 2)
+  status             String    @default("active") @db.VarChar(30)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  expiresAt          DateTime? @map("expires_at") @db.Timestamptz()
+
+  user User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  run  AiRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([userId], map: "idx_ai_recommendation_user_id")
+  @@index([userId, recommendationType, status], map: "idx_ai_rec_user_type_status")
+  @@map("ai_recommendation")
+}
+
+model EmbeddingVector {
+  id         String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  entityType String                     @map("entity_type") @db.VarChar(30)
+  entityId   String                     @map("entity_id") @db.Uuid
+  modelId    String?                    @map("model_id") @db.Uuid
+  embedding  Unsupported("vector(384)")
+  createdAt  DateTime                   @default(now()) @map("created_at") @db.Timestamptz()
+
+  model AiModel? @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@unique([entityType, entityId, modelId], map: "uq_embedding_entity_model")
+  @@map("embedding_vector")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: NOTIFICATIONS
+// -----------------------------------------------------------------------------
+
+model Notification {
+  id        String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String           @map("user_id") @db.Uuid
+  type      NotificationType
+  title     String           @db.VarChar(255)
+  message   String
+  actionUrl String?          @map("action_url") @db.VarChar(512)
+  isRead    Boolean          @default(false) @map("is_read")
+  readAt    DateTime?        @map("read_at") @db.Timestamptz()
+  metadata  Json?
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt(sort: Desc)], map: "idx_notification_user_read_time")
+  @@index([userId], map: "idx_notification_user_id")
+  @@map("notification")
+}
+
+model NotificationPreference {
+  id               String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String  @map("user_id") @db.Uuid
+  notificationType String  @map("notification_type") @db.VarChar(50)
+  enabled          Boolean @default(true)
+  channel          String  @default("in_app") @db.VarChar(20)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, notificationType, channel], map: "uq_notification_pref")
+  @@map("notification_preference")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: AUDIT & REPORTING
+// -----------------------------------------------------------------------------
+
+model AuditLog {
+  id          String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  actorId     String?    @map("actor_id") @db.Uuid
+  action      String     @db.VarChar(100)
+  targetType  String?    @map("target_type") @db.VarChar(50)
+  targetId    String?    @map("target_id") @db.Uuid
+  level       AuditLevel @default(INFO)
+  description String?
+  metadata    Json?
+  ipAddress   String?    @map("ip_address") @db.Inet
+  userAgent   String?    @map("user_agent")
+  createdAt   DateTime   @default(now()) @map("created_at") @db.Timestamptz()
+
+  actor User? @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([actorId], map: "idx_audit_log_actor_id")
+  @@index([action], map: "idx_audit_log_action")
+  @@index([level], map: "idx_audit_log_level")
+  @@index([createdAt], map: "idx_audit_log_created_at")
+  @@index([targetType, targetId], map: "idx_audit_log_target")
+  @@index([action, createdAt], map: "idx_audit_log_action_time")
+  @@map("audit_log")
+}
+
+model ReportExport {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requestedBy  String    @map("requested_by") @db.Uuid
+  reportType   String    @map("report_type") @db.VarChar(50)
+  format       String    @db.VarChar(10)
+  parameters   Json?
+  fileAssetId  String?   @map("file_asset_id") @db.Uuid
+  status       String    @default("queued") @db.VarChar(30)
+  errorMessage String?   @map("error_message")
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  completedAt  DateTime? @map("completed_at") @db.Timestamptz()
+
+  requester User       @relation(fields: [requestedBy], references: [id], onDelete: Restrict)
+  fileAsset FileAsset? @relation(fields: [fileAssetId], references: [id], onDelete: SetNull)
+
+  @@map("report_export")
+}
+
+model ScheduledReport {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdBy  String    @map("created_by") @db.Uuid
+  reportType String    @map("report_type") @db.VarChar(50)
+  frequency  String    @db.VarChar(20)
+  parameters Json?
+  nextRunAt  DateTime  @map("next_run_at") @db.Timestamptz()
+  lastRunAt  DateTime? @map("last_run_at") @db.Timestamptz()
+  isActive   Boolean   @default(true) @map("is_active")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+
+  creator User @relation(fields: [createdBy], references: [id], onDelete: Restrict)
+
+  @@map("scheduled_report")
+}
+
+// -----------------------------------------------------------------------------
+// PHASE 5: CONFIGURATION & SETTINGS
+// -----------------------------------------------------------------------------
+
+model SystemSetting {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key         String   @db.VarChar(100)
+  value       Json
+  description String?
+  version     Int      @default(1)
+  isActive    Boolean  @default(true) @map("is_active")
+  updatedBy   String?  @map("updated_by") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz()
+
+  updater User? @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@unique([key, version], map: "uq_system_setting_key_version")
+  @@map("system_setting")
+}
+
+model FeatureFlag {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key                String   @unique @db.VarChar(100)
+  displayName        String   @map("display_name") @db.VarChar(255)
+  description        String?
+  isEnabled          Boolean  @default(false) @map("is_enabled")
+  rolloutPercentage  Int      @default(0) @map("rollout_percentage") @db.SmallInt
+  targetRoles        String[] @map("target_roles")
+  updatedBy          String?  @map("updated_by") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt          DateTime @default(now()) @map("updated_at") @db.Timestamptz()
+
+  updater User? @relation(fields: [updatedBy], references: [id], onDelete: SetNull)
+
+  @@map("feature_flag")
+}
